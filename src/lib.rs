@@ -26,13 +26,13 @@ pub fn format_colored(stream: TokenStream) -> TokenStream {
 
 fn format_args_colored(data: Struct) -> proc_macro2::TokenStream {
     let span = data.literal.span();
-    match inline_interal(data) {
+    match format_internal(data) {
         Ok(stream) => stream,
         Err(err) => syn::Error::new(span, err).into_compile_error().into(),
     }
 }
 
-fn inline_interal(
+fn format_internal(
     Struct { literal, args }: Struct,
 ) -> Result<proc_macro2::TokenStream, &'static str> {
     let value = literal.value();
@@ -65,20 +65,25 @@ fn parse_specs(literal: &str) -> Result<Vec<ColorSpec>, &'static str> {
 }
 
 fn replace_all_specs(literal: &str, specs: Vec<ColorSpec>) -> String {
-    let mut result = String::new();
+    let mut result = String::from("\x1B[0m");
     let mut prev_spec = ColorSpec {
         fg: None,
         bg: None,
         range: 0..0,
     };
+    let mut should_clean = false;
     for spec in specs {
         result.push_str(&literal[prev_spec.range.end..spec.range.start]);
-        result.push_str(if prev_spec.range.end == 0 {
-            "\x1B["
-        } else if spec.fg.is_none() && spec.bg.is_none() {
+        result.push_str(if spec.fg.is_none() && spec.bg.is_none() {
+            should_clean = false;
             "\x1B[0"
         } else {
-            "\x1B[0m\x1B["
+            if should_clean {
+                "\x1B[0m\x1B["
+            } else {
+                should_clean = true;
+                "\x1B["
+            }
         });
         let w = spec
             .bg
@@ -92,7 +97,7 @@ fn replace_all_specs(literal: &str, specs: Vec<ColorSpec>) -> String {
         prev_spec = spec;
     }
     result.push_str(&literal[prev_spec.range.end..]);
-    result.push_str("\x1B[0m");
+    should_clean.then(|| result.push_str("\x1B[0m"));
     result
 }
 
