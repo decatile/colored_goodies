@@ -23,10 +23,16 @@ pub struct ColorSpec {
     pub range: Range<usize>,
 }
 
+enum FgFlow {
+    Color { color: Color, end: bool },
+    None { end: bool },
+}
+
 impl ColorSpec {
-    fn assert_period(lex: &mut Lexer<Token>) -> Result<(), &'static str> {
+    fn assert_period_or_end(lex: &mut Lexer<Token>) -> Result<bool, &'static str> {
         match lex.next() {
-            Some(Ok(Token::Period)) => Ok(()),
+            Some(Ok(Token::Period)) => Ok(false),
+            Some(Ok(Token::End)) => Ok(true),
             _ => Err("Expected period"),
         }
     }
@@ -38,21 +44,28 @@ impl ColorSpec {
         }
     }
 
-    fn parse_fg_color(lex: &mut Lexer<Token>) -> Result<Option<Color>, &'static str> {
+    fn parse_fg_color(lex: &mut Lexer<Token>) -> Result<FgFlow, &'static str> {
         match lex.next() {
             Some(Ok(Token::ColorHex)) => {
                 let r = u8::from_str_radix(&lex.slice()[0..2], 16).unwrap();
                 let g = u8::from_str_radix(&lex.slice()[2..4], 16).unwrap();
                 let b = u8::from_str_radix(&lex.slice()[4..], 16).unwrap();
-                Self::assert_period(lex)?;
-                Ok(Some(Color::TrueColor { r, g, b }))
+                let end = Self::assert_period_or_end(lex)?;
+                Ok(FgFlow::Color {
+                    color: Color::TrueColor { r, g, b },
+                    end,
+                })
             }
             Some(Ok(Token::ColorTag)) => {
                 let tag = lex.slice().replacen('!', "bright ", 1);
-                Self::assert_period(lex)?;
-                Ok(Some(tag.parse::<Color>().or(Err("Invalid color tag"))?))
+                let end = Self::assert_period_or_end(lex)?;
+                Ok(FgFlow::Color {
+                    color: tag.parse::<Color>().or(Err("Invalid color tag"))?,
+                    end,
+                })
             }
-            Some(Ok(Token::Period)) => Ok(None),
+            Some(Ok(Token::Period)) => Ok(FgFlow::None { end: false }),
+            Some(Ok(Token::End)) => Ok(FgFlow::None { end: true }),
             _ => Err("Cannot parse foreground color"),
         }
     }
@@ -81,7 +94,24 @@ impl ColorSpec {
         if !matches!(lex.next(), Some(Ok(Token::Begin))) {
             return Ok(None);
         }
-        let fg = Self::parse_fg_color(&mut lex)?;
+        let fg = match Self::parse_fg_color(&mut lex)? {
+            FgFlow::Color { color, end: false } => Some(color),
+            FgFlow::Color { color, .. } => {
+                return Ok(Some(Self {
+                    fg: Some(color),
+                    bg: None,
+                    range,
+                }));
+            }
+            FgFlow::None { end: false } => None,
+            FgFlow::None { .. } => {
+                return Ok(Some(Self {
+                    fg: None,
+                    bg: None,
+                    range,
+                }));
+            }
+        };
         let bg = Self::parse_bg_color(&mut lex)?;
         Ok(Some(Self { fg, bg, range }))
     }
