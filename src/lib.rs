@@ -14,27 +14,31 @@ extern crate proc_macro;
 mod spec;
 
 macro_rules! format_internal {
-    ($f1:ident, $f2:ident) => {
+    ($name:ident $inner:ident) => {
         #[proc_macro]
-        pub fn $f1(stream: TokenStream) -> TokenStream {
-            let Data { literal, rest } = parse_macro_input!(stream as Data);
-            let literal = LitStr::new(match &replace_all_specs(&literal.value()) {
-                Ok(new) => new,
-                Err(err) => return syn::Error::new_spanned(literal, err).into_compile_error().into(),
-            }, literal.span());
-            quote!($f2!(#literal #rest)).into()
+        pub fn $name(stream: TokenStream) -> TokenStream {
+            match parse_macro_input!(stream as Data) {
+                Data::Some { literal, rest } => {
+                    let literal = match &replace_all_specs(&literal.value()) {
+                        Ok(new) => LitStr::new(new, literal.span()),
+                        Err(err) => return syn::Error::new_spanned(literal, err).into_compile_error().into(),
+                    };
+                    quote!($inner!(#literal #rest)).into()
+                },
+                Data::None => quote!($inner!()).into()
+            }
         }
     };
 }
 
-format_internal!(println_colored, println);
-format_internal!(eprintln_colored, eprintln);
+format_internal!(println_colored println);
+format_internal!(eprintln_colored eprintln);
 
-format_internal!(print_colored, print);
-format_internal!(eprint_colored, eprint);
+format_internal!(print_colored print);
+format_internal!(eprint_colored eprint);
 
-format_internal!(format_colored, format);
-format_internal!(format_args_colored, format_args);
+format_internal!(format_colored format);
+format_internal!(format_args_colored format_args);
 
 type Error = Cow<'static, str>;
 type Result<T> = std::result::Result<T, Error>;
@@ -89,16 +93,23 @@ fn replace_all_specs(literal: &str) -> Result<String> {
     Ok(result)
 }
 
-struct Data {
-    literal: LitStr,
-    rest: proc_macro2::TokenStream,
+enum Data {
+    Some {
+        literal: LitStr,
+        rest: proc_macro2::TokenStream,
+    },
+    None,
 }
 
 impl Parse for Data {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        Ok(Self {
-            literal: input.parse()?,
-            rest: input.parse()?,
+        Ok(if input.is_empty() {
+            Self::None
+        } else {
+            Self::Some {
+                literal: input.parse()?,
+                rest: input.parse()?,
+            }
         })
     }
 }
