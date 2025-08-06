@@ -12,3 +12,6 @@ syn = "2.0.104"
 
 [lib]
 proc-macro = true
+
+[features]
+no-color = ["colored/no-color"]

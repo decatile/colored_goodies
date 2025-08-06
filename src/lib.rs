@@ -38,30 +38,34 @@ fn replace_all_specs(literal: &str) -> SResult<String> {
     for spec in ColorSpec::iter(literal) {
         let spec = spec?;
         result.push_str(&literal[prev_end..spec.range.start]);
-        result.push_str(if spec.fg.is_none() && spec.bg.is_none() {
-            should_clean = false;
-            "\x1B[0"
-        } else {
-            if should_clean {
-                "\x1B[0m\x1B["
+        if cfg!(not(feature = "no-color")) {
+            result.push_str(if spec.fg.is_none() && spec.bg.is_none() {
+                should_clean = false;
+                "\x1B[0"
             } else {
-                should_clean = true;
-                "\x1B["
-            }
-        });
-        let w = spec
-            .bg
-            .inspect(|bg| result.push_str(&bg.to_bg_str()))
-            .is_some();
-        spec.fg.inspect(|fg| {
-            w.then(|| result.push(';'));
-            result.push_str(&fg.to_fg_str())
-        });
-        result.push('m');
+                if should_clean {
+                    "\x1B[0m\x1B["
+                } else {
+                    should_clean = true;
+                    "\x1B["
+                }
+            });
+            let w = spec
+                .bg
+                .inspect(|bg| result.push_str(&bg.to_bg_str()))
+                .is_some();
+            spec.fg.inspect(|fg| {
+                w.then(|| result.push(';'));
+                result.push_str(&fg.to_fg_str())
+            });
+            result.push('m');
+        }
         prev_end = spec.range.end;
     }
     result.push_str(&literal[prev_end..]);
-    should_clean.then(|| result.push_str("\x1B[0m"));
+    if cfg!(not(feature = "no-color")) && should_clean {
+        result.push_str("\x1B[0m");
+    }
     Ok(result)
 }
 
