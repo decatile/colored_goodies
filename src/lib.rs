@@ -12,38 +12,30 @@ use crate::spec::ColorSpec;
 extern crate proc_macro;
 mod spec;
 
-#[proc_macro]
-pub fn println_colored(stream: TokenStream) -> TokenStream {
-    let stream = format_args_colored(parse_macro_input!(stream as Struct));
-    quote!(println!("{}", #stream)).into()
+macro_rules! format_internal {
+    ($f1:ident, $f2:ident) => {
+        #[proc_macro]
+        pub fn $f1(stream: TokenStream) -> TokenStream {
+            let Data { mut literal, args } = parse_macro_input!(stream as Data);
+            let span = literal.span();
+            let value = literal.value();
+            let specs = match parse_specs(&value) {
+                Ok(specs) => specs,
+                Err(err) => return syn::Error::new(span, err).into_compile_error().into(),
+            };
+            literal = LitStr::new(&replace_all_specs(&value, specs), literal.span());
+            quote!($f2!(#literal, #args)).into()
+        }
+    };
 }
 
-#[proc_macro]
-pub fn format_colored(stream: TokenStream) -> TokenStream {
-    let stream = format_args_colored(parse_macro_input!(stream as Struct));
-    quote!(format!("{}", #stream)).into()
-}
-
-fn format_args_colored(data: Struct) -> proc_macro2::TokenStream {
-    let span = data.literal.span();
-    match format_internal(data) {
-        Ok(stream) => stream,
-        Err(err) => syn::Error::new(span, err).into_compile_error().into(),
-    }
-}
-
-fn format_internal(
-    Struct { literal, args }: Struct,
-) -> Result<proc_macro2::TokenStream, &'static str> {
-    let value = literal.value();
-    let specs = parse_specs(&value)?;
-    let literal = LitStr::new(&replace_all_specs(&value, specs), literal.span());
-    Ok(quote!(format_args!(#literal, #args)))
-}
+format_internal!(println_colored, println);
+format_internal!(format_colored, format);
+format_internal!(format_args_colored, format_args);
 
 fn parse_specs(literal: &str) -> Result<Vec<ColorSpec>, &'static str> {
     let mut spec_index = None;
-    let mut specs = Vec::new();
+    let mut specs = vec![];
     for (index, ch) in literal.char_indices() {
         match ch {
             '{' if spec_index.is_none() => spec_index = Some(index),
@@ -66,14 +58,10 @@ fn parse_specs(literal: &str) -> Result<Vec<ColorSpec>, &'static str> {
 
 fn replace_all_specs(literal: &str, specs: Vec<ColorSpec>) -> String {
     let mut result = String::from("\x1B[0m");
-    let mut prev_spec = ColorSpec {
-        fg: None,
-        bg: None,
-        range: 0..0,
-    };
+    let mut prev_end = 0;
     let mut should_clean = false;
     for spec in specs {
-        result.push_str(&literal[prev_spec.range.end..spec.range.start]);
+        result.push_str(&literal[prev_end..spec.range.start]);
         result.push_str(if spec.fg.is_none() && spec.bg.is_none() {
             should_clean = false;
             "\x1B[0"
@@ -94,29 +82,28 @@ fn replace_all_specs(literal: &str, specs: Vec<ColorSpec>) -> String {
             result.push_str(&fg.to_fg_str())
         });
         result.push('m');
-        prev_spec = spec;
+        prev_end = spec.range.end;
     }
-    result.push_str(&literal[prev_spec.range.end..]);
+    result.push_str(&literal[prev_end..]);
     should_clean.then(|| result.push_str("\x1B[0m"));
     result
 }
 
-struct Struct {
+struct Data {
     literal: LitStr,
     args: Punctuated<proc_macro2::TokenStream, Token![,]>,
 }
 
-impl Parse for Struct {
+impl Parse for Data {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        let literal = input.parse()?;
-        if input.is_empty() {
-            return Ok(Self {
-                literal,
-                args: Punctuated::new(),
-            });
-        }
-        input.parse::<Token![,]>()?;
-        let args = input.parse_terminated(|x| x.parse(), Token![,])?;
-        Ok(Self { literal, args })
+        Ok(Self {
+            literal: input.parse()?,
+            args: if input.is_empty() {
+                Punctuated::new()
+            } else {
+                input.parse::<Token![,]>()?;
+                input.parse_terminated(|x| x.parse(), Token![,])?
+            },
+        })
     }
 }
