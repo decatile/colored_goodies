@@ -40,7 +40,11 @@ type Error = Cow<'static, str>;
 type Result<T> = std::result::Result<T, Error>;
 
 fn replace_all_specs(literal: &str) -> Result<String> {
-    let mut result = String::from("\x1B[0m");
+    let mut result = if cfg!(not(feature = "no-color")) {
+        "\x1B[0m".into()
+    } else {
+        String::new()
+    };
     let mut prev_end = 0;
     let mut should_clean = false;
     for spec in Spec::iter(literal) {
