@@ -26,6 +26,11 @@ macro_rules! format_internal {
 }
 
 format_internal!(println_colored, println);
+format_internal!(eprintln_colored, eprintln);
+
+format_internal!(print_colored, print);
+format_internal!(eprint_colored, eprint);
+
 format_internal!(format_colored, format);
 format_internal!(format_args_colored, format_args);
 
