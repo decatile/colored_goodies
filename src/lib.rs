@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{
@@ -34,9 +36,10 @@ format_internal!(eprint_colored, eprint);
 format_internal!(format_colored, format);
 format_internal!(format_args_colored, format_args);
 
-type SResult<T> = Result<T, &'static str>;
+type Error = Cow<'static, str>;
+type Result<T> = std::result::Result<T, Error>;
 
-fn replace_all_specs(literal: &str) -> SResult<String> {
+fn replace_all_specs(literal: &str) -> Result<String> {
     let mut result = String::from("\x1B[0m");
     let mut prev_end = 0;
     let mut should_clean = false;

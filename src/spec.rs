@@ -3,7 +3,7 @@ use std::{ops::Range, str::CharIndices};
 use colored::Color;
 use logos::{Lexer, Logos};
 
-use crate::SResult;
+use crate::{Error, Result};
 
 #[derive(Logos)]
 enum Token {
@@ -36,38 +36,40 @@ struct ColorTerm {
 }
 
 impl Spec {
-    fn assert_period_or_end(lex: &mut Lexer<Token>) -> SResult<bool> {
+    fn assert_period_or_end(lex: &mut Lexer<Token>) -> Result<bool> {
         match lex.next() {
             Some(Ok(Token::Period)) => Ok(false),
             Some(Ok(Token::End)) => Ok(true),
-            _ => Err("Expected period"),
+            _ => Err("Expected period")?,
         }
     }
 
-    fn assert_end(lex: &mut Lexer<Token>) -> SResult<()> {
+    fn assert_end(lex: &mut Lexer<Token>) -> Result<()> {
         match lex.next() {
             Some(Ok(Token::End)) => Ok(()),
-            _ => Err("Cannot parse end of spec"),
+            _ => Err("Cannot parse end of spec")?,
         }
     }
 
-    fn parse_hex(lex: &mut Lexer<Token>, start: usize) -> SResult<u8> {
+    fn parse_hex(lex: &mut Lexer<Token>, start: usize) -> Result<u8> {
         let slice = &lex.slice()[start..start + 2];
         u8::from_str_radix(slice, 16)
-            .or_else(|_| Err(format!("Cannot parse '{slice}' into u8").leak() as &_))
+            .or_else(|_| Err(format!("Cannot parse '{slice}' into u8").into()))
     }
 
-    fn parse_bright_color(lex: &mut Lexer<Token>) -> SResult<Color> {
+    fn parse_bright_color(lex: &mut Lexer<Token>) -> Result<Color> {
         format!("bright {}", &lex.slice()[1..])
             .parse()
-            .or(Err("Invalid color tag"))
+            .or_else(|_| Err("Invalid color tag".into()))
     }
 
-    fn parse_normal_color(lex: &mut Lexer<Token>) -> SResult<Color> {
-        lex.slice().parse().or(Err("Invalid color tag"))
+    fn parse_normal_color(lex: &mut Lexer<Token>) -> Result<Color> {
+        lex.slice()
+            .parse()
+            .or_else(|_| Err("Invalid color tag".into()))
     }
 
-    fn parse_color(lex: &mut Lexer<Token>, hint: &'static str) -> SResult<ColorTerm> {
+    fn parse_color(lex: &mut Lexer<Token>, hint: &'static str) -> Result<ColorTerm> {
         Ok(match lex.next() {
             Some(Ok(Token::Hex)) => ColorTerm {
                 color: Some(Color::TrueColor {
@@ -97,7 +99,7 @@ impl Spec {
         })
     }
 
-    fn parse_style(lex: &mut Lexer<Token>) -> SResult<Option<char>> {
+    fn parse_style(lex: &mut Lexer<Token>) -> Result<Option<char>> {
         Ok(match lex.next() {
             Some(Ok(Token::Word)) => {
                 let style = match lex.slice() {
@@ -124,20 +126,19 @@ impl Spec {
         bg: Option<Color>,
         style: Option<char>,
         range: Range<usize>,
-    ) -> SResult<Option<Self>> {
+    ) -> Result<Option<Self>> {
         if matches!((fg, bg, style), (None, None, None)) {
-            Err("Consider using {c.} as shorthand to reset everything")
-        } else {
-            Ok(Some(Self {
-                fg,
-                bg,
-                style,
-                range,
-            }))
+            Err("Consider using {c.} as shorthand to reset everything")?
         }
+        Ok(Some(Self {
+            fg,
+            bg,
+            style,
+            range,
+        }))
     }
 
-    pub fn parse(value: &str, range: Range<usize>) -> SResult<Option<Self>> {
+    pub fn parse(value: &str, range: Range<usize>) -> Result<Option<Self>> {
         let mut lex = Token::lexer(&value[range.clone()]);
         if !matches!(lex.next(), Some(Ok(Token::Begin))) {
             return Ok(None);
@@ -177,11 +178,11 @@ pub struct Iter<'a> {
 }
 
 impl Iterator for Iter<'_> {
-    type Item = Result<Spec, &'static str>;
+    type Item = Result<Spec>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        fn make_err(err: &'static str, range: Range<usize>) -> Option<Result<Spec, &'static str>> {
-            Some(Err(format!("{} at {:?}", err, range).leak()))
+        fn fail(err: Error, range: Range<usize>) -> Option<Result<Spec>> {
+            Some(Err(format!("{} at {:?}", err, range).into()))
         }
 
         for (index, ch) in &mut self.iterator {
@@ -191,7 +192,7 @@ impl Iterator for Iter<'_> {
                     let range = self.open.take().unwrap()..index + 1;
                     match Spec::parse(&self.literal, range.clone()) {
                         Ok(Some(spec)) => return Some(Ok(spec)),
-                        Err(err) => return make_err(err, range),
+                        Err(err) => return fail(err, range),
                         _ => {}
                     }
                 }
@@ -199,6 +200,6 @@ impl Iterator for Iter<'_> {
             }
         }
         self.open
-            .and_then(|n| make_err("Curly brace is not closed", n..self.literal.len()))
+            .and_then(|n| fail("Curly brace is not closed".into(), n..self.literal.len()))
     }
 }
