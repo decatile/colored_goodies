@@ -119,6 +119,24 @@ impl Spec {
         })
     }
 
+    fn make(
+        fg: Option<Color>,
+        bg: Option<Color>,
+        style: Option<char>,
+        range: Range<usize>,
+    ) -> SResult<Option<Self>> {
+        if matches!((fg, bg, style), (None, None, None)) {
+            Err("Consider using {c.} as shorthand to reset everything")
+        } else {
+            Ok(Some(Self {
+                fg,
+                bg,
+                style,
+                range,
+            }))
+        }
+    }
+
     pub fn parse(value: &str, range: Range<usize>) -> SResult<Option<Self>> {
         let mut lex = Token::lexer(&value[range.clone()]);
         if !matches!(lex.next(), Some(Ok(Token::Begin))) {
@@ -137,22 +155,10 @@ impl Spec {
         };
         let bg = match Self::parse_color(&mut lex, "Cannot parse background color")? {
             ColorTerm { color, end: false } => color,
-            ColorTerm { color, .. } => {
-                return Ok(Some(Self {
-                    fg,
-                    bg: color,
-                    style: None,
-                    range,
-                }));
-            }
+            ColorTerm { color, .. } => return Self::make(fg, color, None, range),
         };
         let style = Self::parse_style(&mut lex)?;
-        Ok(Some(Self {
-            fg,
-            bg,
-            style,
-            range,
-        }))
+        Self::make(fg, bg, style, range)
     }
 
     pub fn iter<'a>(value: &'a str) -> Iter<'a> {
