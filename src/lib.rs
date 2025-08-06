@@ -6,7 +6,7 @@ use syn::{
     parse_macro_input,
 };
 
-use crate::spec::ColorSpec;
+use crate::spec::Spec;
 
 extern crate proc_macro;
 mod spec;
@@ -35,29 +35,37 @@ fn replace_all_specs(literal: &str) -> SResult<String> {
     let mut result = String::from("\x1B[0m");
     let mut prev_end = 0;
     let mut should_clean = false;
-    for spec in ColorSpec::iter(literal) {
+    for spec in Spec::iter(literal) {
         let spec = spec?;
         result.push_str(&literal[prev_end..spec.range.start]);
         if cfg!(not(feature = "no-color")) {
-            result.push_str(if spec.fg.is_none() && spec.bg.is_none() {
-                should_clean = false;
-                "\x1B[0"
-            } else {
-                if should_clean {
-                    "\x1B[0m\x1B["
+            result.push_str(
+                if spec.fg.is_none() && spec.bg.is_none() && spec.style.is_none() {
+                    should_clean = false;
+                    "\x1B[0"
                 } else {
-                    should_clean = true;
-                    "\x1B["
-                }
-            });
-            let w = spec
-                .bg
-                .inspect(|bg| result.push_str(&bg.to_bg_str()))
-                .is_some();
-            spec.fg.inspect(|fg| {
-                w.then(|| result.push(';'));
-                result.push_str(&fg.to_fg_str())
-            });
+                    if should_clean {
+                        "\x1B[0m\x1B["
+                    } else {
+                        should_clean = true;
+                        "\x1B["
+                    }
+                },
+            );
+            let mut written = false;
+            if let Some(style) = spec.style {
+                result.push(style);
+                written = true;
+            }
+            if let Some(fg) = spec.fg {
+                written.then(|| result.push(';'));
+                result.push_str(&fg.to_fg_str());
+                written = true;
+            }
+            if let Some(bg) = spec.bg {
+                written.then(|| result.push(';'));
+                result.push_str(&bg.to_bg_str());
+            }
             result.push('m');
         }
         prev_end = spec.range.end;

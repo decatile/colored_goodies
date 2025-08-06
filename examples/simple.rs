@@ -12,11 +12,10 @@ fn main() {
     // As macros evaluate at compile-time, there's no way
     // to react on 'NO_COLOR' or other environment variables.
 
-    // Took ~8µs and 16 allocations at compile-time to process literal.
     println_colored!(
-        // hex fg          blue bg    reset all
-        //   |                |           |
-        "{a} {c.ff0000}{b} {} {c..blue}{e}{c.} {t} {o}",
+        // hex fg          blue bg       bold         reset
+        //   |                |           |             |
+        "{a} {c.ff0000}{b} {} {c..blue}{e}{c...bold} {t}{c.} {o}",
         "gamma",
         o = "omega"
     );
