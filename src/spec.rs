@@ -12,9 +12,9 @@ enum Token {
     #[token("}")]
     End,
     #[regex("[a-f0-9]{6}"i)]
-    ColorHex,
+    Hex,
     #[regex("!?[a-z]+")]
-    ColorTag,
+    Tag,
     #[token(".")]
     Period,
 }
@@ -25,7 +25,7 @@ pub struct ColorSpec {
     pub range: Range<usize>,
 }
 
-struct ParseFgColor {
+struct ColorTerm {
     color: Option<Color>,
     end: bool,
 }
@@ -46,15 +46,24 @@ impl ColorSpec {
         }
     }
 
+    fn preprocess_color(lex: &mut Lexer<Token>) -> SResult<Color> {
+        if lex.slice().starts_with('!') {
+            format!("bright {}", &lex.slice()[1..]).parse()
+        } else {
+            lex.slice().parse()
+        }
+        .or(Err("Invalid color tag"))
+    }
+
     fn parse_hex(lex: &mut Lexer<Token>, start: usize) -> SResult<u8> {
         let slice = &lex.slice()[start..start + 2];
         u8::from_str_radix(slice, 16)
             .or_else(|_| Err(format!("Cannot parse '{slice}' into u8").leak() as &_))
     }
 
-    fn parse_fg_color(lex: &mut Lexer<Token>) -> SResult<ParseFgColor> {
+    fn parse_fg_color(lex: &mut Lexer<Token>) -> SResult<ColorTerm> {
         match lex.next() {
-            Some(Ok(Token::ColorHex)) => Ok(ParseFgColor {
+            Some(Ok(Token::Hex)) => Ok(ColorTerm {
                 color: Some(Color::TrueColor {
                     r: Self::parse_hex(lex, 0)?,
                     g: Self::parse_hex(lex, 2)?,
@@ -62,20 +71,15 @@ impl ColorSpec {
                 }),
                 end: Self::assert_period_or_end(lex)?,
             }),
-            Some(Ok(Token::ColorTag)) => Ok(ParseFgColor {
-                color: Some(
-                    lex.slice()
-                        .replacen('!', "bright ", 1)
-                        .parse::<Color>()
-                        .or(Err("Invalid color tag"))?,
-                ),
+            Some(Ok(Token::Tag)) => Ok(ColorTerm {
+                color: Some(Self::preprocess_color(lex)?),
                 end: Self::assert_period_or_end(lex)?,
             }),
-            Some(Ok(Token::Period)) => Ok(ParseFgColor {
+            Some(Ok(Token::Period)) => Ok(ColorTerm {
                 color: None,
                 end: false,
             }),
-            Some(Ok(Token::End)) => Ok(ParseFgColor {
+            Some(Ok(Token::End)) => Ok(ColorTerm {
                 color: None,
                 end: true,
             }),
@@ -85,21 +89,17 @@ impl ColorSpec {
 
     fn parse_bg_color(lex: &mut Lexer<Token>) -> SResult<Option<Color>> {
         match lex.next() {
-            Some(Ok(Token::ColorHex)) => {
-                let r = u8::from_str_radix(&lex.slice()[0..2], 16).unwrap();
-                let g = u8::from_str_radix(&lex.slice()[2..4], 16).unwrap();
-                let b = u8::from_str_radix(&lex.slice()[4..], 16).unwrap();
+            Some(Ok(Token::Hex)) => {
+                let r = Self::parse_hex(lex, 0)?;
+                let g = Self::parse_hex(lex, 2)?;
+                let b = Self::parse_hex(lex, 4)?;
                 Self::assert_end(lex)?;
                 Ok(Some(Color::TrueColor { r, g, b }))
             }
-            Some(Ok(Token::ColorTag)) => {
-                let tag = if lex.slice().starts_with('!') {
-                    format!("bright {}", &lex.slice()[1..])
-                } else {
-                    lex.slice().into()
-                };
+            Some(Ok(Token::Tag)) => {
+                let color = Self::preprocess_color(lex)?;
                 Self::assert_end(lex)?;
-                Ok(Some(tag.parse::<Color>().or(Err("Invalid color tag"))?))
+                Ok(Some(color))
             }
             Some(Ok(Token::End)) => Ok(None),
             _ => Err("Cannot parse background color"),
@@ -112,8 +112,8 @@ impl ColorSpec {
             return Ok(None);
         }
         let fg = match Self::parse_fg_color(&mut lex)? {
-            ParseFgColor { color, end: false } => color,
-            ParseFgColor { color, .. } => {
+            ColorTerm { color, end: false } => color,
+            ColorTerm { color, .. } => {
                 return Ok(Some(Self {
                     fg: color,
                     bg: None,
@@ -144,36 +144,28 @@ impl Iterator for Iter<'_> {
     type Item = Result<ColorSpec, &'static str>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        fn err_braces(range: Range<usize>) -> Option<Result<ColorSpec, &'static str>> {
-            err_full("Mismatched curly braces", range)
-        }
-
-        fn err_full(
+        fn make_err(
             err: &'static str,
             range: Range<usize>,
         ) -> Option<Result<ColorSpec, &'static str>> {
-            Some(Err(format!("{} at range {:?}", err, range).leak()))
+            Some(Err(format!("{} at {:?}", err, range).leak()))
         }
 
         for (index, ch) in &mut self.iterator {
             match ch {
-                '{' if self.open.is_none() => self.open = Some(index),
+                '{' => self.open = Some(index),
                 '}' if self.open.is_some() => {
                     let range = self.open.take().unwrap()..index + 1;
                     match ColorSpec::parse(&self.literal, range.clone()) {
                         Ok(Some(spec)) => return Some(Ok(spec)),
-                        Err(err) => return err_full(err, range),
+                        Err(err) => return make_err(err, range),
                         _ => {}
                     }
                 }
-                '{' => {
-                    let range = self.open.unwrap()..index;
-                    return err_braces(range);
-                }
-                '}' => return err_braces(0..index),
                 _ => {}
             }
         }
-        self.open.and_then(|n| err_braces(n..self.literal.len()))
+        self.open
+            .and_then(|n| make_err("Curly brace is not closed", n..self.literal.len()))
     }
 }
