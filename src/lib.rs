@@ -1,10 +1,9 @@
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{
-    LitStr, Token,
+    LitStr,
     parse::{Parse, ParseStream},
     parse_macro_input,
-    punctuated::Punctuated,
 };
 
 use crate::spec::ColorSpec;
@@ -16,15 +15,12 @@ macro_rules! format_internal {
     ($f1:ident, $f2:ident) => {
         #[proc_macro]
         pub fn $f1(stream: TokenStream) -> TokenStream {
-            let Data { mut literal, args } = parse_macro_input!(stream as Data);
-            let span = literal.span();
-            let value = literal.value();
-            let specs = match parse_specs(&value) {
-                Ok(specs) => specs,
-                Err(err) => return syn::Error::new(span, err).into_compile_error().into(),
-            };
-            literal = LitStr::new(&replace_all_specs(&value, specs), literal.span());
-            quote!($f2!(#literal, #args)).into()
+            let Data { literal, rest } = parse_macro_input!(stream as Data);
+            let literal = LitStr::new(match &replace_all_specs(&literal.value()) {
+                Ok(new) => new,
+                Err(err) => return syn::Error::new_spanned(literal, err).into_compile_error().into(),
+            }, literal.span());
+            quote!($f2!(#literal #rest)).into()
         }
     };
 }
@@ -33,34 +29,14 @@ format_internal!(println_colored, println);
 format_internal!(format_colored, format);
 format_internal!(format_args_colored, format_args);
 
-fn parse_specs(literal: &str) -> Result<Vec<ColorSpec>, &'static str> {
-    let mut spec_index = None;
-    let mut specs = vec![];
-    for (index, ch) in literal.char_indices() {
-        match ch {
-            '{' if spec_index.is_none() => spec_index = Some(index),
-            '}' if spec_index.is_some() => {
-                let range = spec_index.take().unwrap()..index + 1;
-                if let Some(spec) = ColorSpec::parse(&literal, range)? {
-                    specs.push(spec);
-                }
-            }
-            '{' | '}' => Err("Mismatched curly braces")?,
-            _ => {}
-        }
-    }
-    if spec_index.is_none() {
-        Ok(specs)
-    } else {
-        Err("Mismatched curly braces")
-    }
-}
+type SResult<T> = Result<T, &'static str>;
 
-fn replace_all_specs(literal: &str, specs: Vec<ColorSpec>) -> String {
+fn replace_all_specs(literal: &str) -> SResult<String> {
     let mut result = String::from("\x1B[0m");
     let mut prev_end = 0;
     let mut should_clean = false;
-    for spec in specs {
+    for spec in ColorSpec::iter(literal) {
+        let spec = spec?;
         result.push_str(&literal[prev_end..spec.range.start]);
         result.push_str(if spec.fg.is_none() && spec.bg.is_none() {
             should_clean = false;
@@ -86,24 +62,19 @@ fn replace_all_specs(literal: &str, specs: Vec<ColorSpec>) -> String {
     }
     result.push_str(&literal[prev_end..]);
     should_clean.then(|| result.push_str("\x1B[0m"));
-    result
+    Ok(result)
 }
 
 struct Data {
     literal: LitStr,
-    args: Punctuated<proc_macro2::TokenStream, Token![,]>,
+    rest: proc_macro2::TokenStream,
 }
 
 impl Parse for Data {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         Ok(Self {
             literal: input.parse()?,
-            args: if input.is_empty() {
-                Punctuated::new()
-            } else {
-                input.parse::<Token![,]>()?;
-                input.parse_terminated(|x| x.parse(), Token![,])?
-            },
+            rest: input.parse()?,
         })
     }
 }
