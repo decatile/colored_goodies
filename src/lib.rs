@@ -1,33 +1,42 @@
+#![allow(dead_code)]
+
+extern crate proc_macro;
+
 mod appender;
 mod fmt;
 
-use crate::{appender::Appender, fmt::Format};
+use crate::{
+    appender::{Appender, Finish},
+    fmt::Format,
+};
 use proc_macro::TokenStream;
-use quote::quote;
+use quote::{format_ident, quote, quote_spanned};
 use std::borrow::Cow;
 use syn::{
-    LitStr,
+    LitStr, Token,
     parse::{Parse, ParseStream},
     parse_macro_input,
+    punctuated::Punctuated,
 };
-extern crate proc_macro;
 
 type Error = Cow<'static, str>;
 type Result<T> = std::result::Result<T, Error>;
+type DataArgs = Punctuated<proc_macro2::TokenStream, Token![,]>;
 
 macro_rules! format_internal {
     ($name:ident $inner:ident) => {
         #[proc_macro]
         pub fn $name(stream: TokenStream) -> TokenStream {
             match parse_macro_input!(stream as Data) {
-                Data::Some { literal, rest } => {
-                    let literal = match &replace_all_specs(&literal.value()) {
-                        Ok(new) => LitStr::new(new, literal.span()),
-                        Err(err) => return syn::Error::new_spanned(literal, err).into_compile_error().into(),
-                    };
-                    quote!($inner!(#literal #rest)).into()
-                },
-                Data::None => quote!($inner!()).into()
+                Data::Some { literal, rest } => match replace_all_specs(&literal.value()) {
+                    Ok(finish) => {
+                        let content = process_finish(finish, literal, rest);
+                        quote!($inner!(#content))
+                    }
+                    Err(err) => syn::Error::new_spanned(literal, err).into_compile_error(),
+                }
+                .into(),
+                Data::None => quote!($inner!()).into(),
             }
         }
     };
@@ -42,19 +51,37 @@ format_internal!(eprint_colored eprint);
 format_internal!(format_colored format);
 format_internal!(format_args_colored format_args);
 
-fn replace_all_specs(literal: &str) -> Result<String> {
-    let mut result = Appender::new(literal);
+fn replace_all_specs(literal: &str) -> Result<Finish> {
+    let mut result = appender::new(literal);
     for fmt in fmt::iter(literal) {
         result.append(fmt?);
     }
     Ok(result.finish())
 }
 
+fn process_finish(
+    Finish { literal, values }: Finish,
+    lit: LitStr,
+    mut args: DataArgs,
+) -> proc_macro2::TokenStream {
+    let literal = quote_spanned!(lit.span() => #literal);
+    if cfg!(feature = "runtime") {
+        for (k, v) in values.unwrap() {
+            let ident = format_ident!("{k}");
+            args.push(quote! {
+                #ident = if colored::control::SHOULD_COLORIZE.should_colorize() {
+                    #v
+                } else {
+                    ""
+                }
+            });
+        }
+    }
+    quote!(#literal, #args)
+}
+
 enum Data {
-    Some {
-        literal: LitStr,
-        rest: proc_macro2::TokenStream,
-    },
+    Some { literal: LitStr, rest: DataArgs },
     None,
 }
 
@@ -65,7 +92,10 @@ impl Parse for Data {
         } else {
             Self::Some {
                 literal: input.parse()?,
-                rest: input.parse()?,
+                rest: input
+                    .parse::<Token![,]>()
+                    .and_then(|_| input.parse_terminated(|i| i.parse(), Token![,]))
+                    .unwrap_or_default(),
             }
         })
     }

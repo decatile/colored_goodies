@@ -14,4 +14,6 @@ syn = "2.0.104"
 proc-macro = true
 
 [features]
-no-color = ["colored/no-color"]
+comptime = []
+runtime = []
+nocolor = ["colored/no-color"]

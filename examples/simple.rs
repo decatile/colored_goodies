@@ -7,10 +7,20 @@ fn main() {
     let t = "teta";
     println!("{a} {b} {} {e} {t} {o}", "gamma", o = "omega");
 
-    // Note:
-    // You can try this with 'no-color' feature enabled.
-    // As macros evaluate at compile-time, there's no way
-    // to react on 'NO_COLOR' or other environment variables.
+    // Note the difference between 'comptime', 'runtime' and 'nocolor' features:
+    //
+    // 'comptime':
+    //   As macros evaluate at compile-time, there's no way
+    //   to react on 'NO_COLOR' or other ways to change behavior at runtime.
+    //
+    // 'runtime':
+    //   Macros expand format strings into named arguments which
+    //   represent 'if' condition that checks if
+    //   colored::control::SHOULD_COLORIZE.should_colorize() is true.
+    //   In that case, color sequences would be emitted and you'd see colors.
+    //
+    // 'nocolor': (also enables 'colored/no-color')
+    //   Macros expand into simple Rust macros, removing any color curly braces.
 
     println_colored!(
         // hex fg          blue bg       bold         reset
