@@ -37,7 +37,7 @@ impl Iterator for Iter<'_> {
     }
 }
 
-pub fn iter(value: &str) -> Iter {
+pub fn iter<'a>(value: &'a str) -> Iter<'a> {
     Iter {
         literal: value,
         iterator: value.char_indices(),

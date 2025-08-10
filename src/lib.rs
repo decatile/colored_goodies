@@ -13,7 +13,7 @@ use proc_macro::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
 use std::borrow::Cow;
 use syn::{
-    LitStr, Token,
+    Ident, LitStr, Token,
     parse::{Parse, ParseStream},
     parse_macro_input,
     punctuated::Punctuated,
@@ -40,16 +40,33 @@ macro_rules! format_internal {
             }
         }
     };
+
+    (fmt $name:ident $inner:ident) => {
+        #[proc_macro]
+        pub fn $name(stream: TokenStream) -> TokenStream {
+            match parse_macro_input!(stream as DataFmt) {
+                DataFmt::Some { fmt, literal, rest } => match replace_all_specs(&literal.value()) {
+                    Ok(finish) => {
+                        let content = process_finish(finish, literal, rest);
+                        quote!($inner!(#fmt, #content))
+                    }
+                    Err(err) => syn::Error::new_spanned(literal, err).into_compile_error(),
+                }
+                .into(),
+                DataFmt::None => quote!($inner!()).into(),
+            }
+        }
+    };
 }
 
 format_internal!(println_colored println);
 format_internal!(eprintln_colored eprintln);
-
 format_internal!(print_colored print);
 format_internal!(eprint_colored eprint);
-
 format_internal!(format_colored format);
 format_internal!(format_args_colored format_args);
+format_internal!(fmt write_colored write);
+format_internal!(fmt writeln_colored writeln);
 
 fn replace_all_specs(literal: &str) -> Result<Finish> {
     let mut result = appender::new(literal);
@@ -94,8 +111,32 @@ impl Parse for Data {
                 literal: input.parse()?,
                 rest: input
                     .parse::<Token![,]>()
-                    .and_then(|_| input.parse_terminated(|i| i.parse(), Token![,]))
-                    .unwrap_or_default(),
+                    .and_then(|_| input.parse_terminated(|i| i.parse(), Token![,]))?,
+            }
+        })
+    }
+}
+
+enum DataFmt {
+    Some {
+        fmt: Ident,
+        literal: LitStr,
+        rest: DataArgs,
+    },
+    None,
+}
+
+impl Parse for DataFmt {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        Ok(if input.is_empty() {
+            Self::None
+        } else {
+            Self::Some {
+                fmt: input.parse()?,
+                literal: input.parse::<Token![,]>().and_then(|_| input.parse())?,
+                rest: input
+                    .parse::<Token![,]>()
+                    .and_then(|_| input.parse_terminated(|i| i.parse(), Token![,]))?,
             }
         })
     }
