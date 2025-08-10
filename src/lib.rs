@@ -109,9 +109,12 @@ impl Parse for Data {
         } else {
             Self::Some {
                 literal: input.parse()?,
-                rest: input
-                    .parse::<Token![,]>()
-                    .and_then(|_| input.parse_terminated(|i| i.parse(), Token![,]))?,
+                rest: if input.is_empty() {
+                    Default::default()
+                } else {
+                    input.parse::<Token![,]>()?;
+                    input.parse_terminated(|i| i.parse(), Token![,])?
+                },
             }
         })
     }
@@ -133,10 +136,16 @@ impl Parse for DataFmt {
         } else {
             Self::Some {
                 fmt: input.parse()?,
-                literal: input.parse::<Token![,]>().and_then(|_| input.parse())?,
-                rest: input
-                    .parse::<Token![,]>()
-                    .and_then(|_| input.parse_terminated(|i| i.parse(), Token![,]))?,
+                literal: {
+                    input.parse::<Token![,]>()?;
+                    input.parse()?
+                },
+                rest: if input.is_empty() {
+                    Default::default()
+                } else {
+                    input.parse::<Token![,]>()?;
+                    input.parse_terminated(|i| i.parse(), Token![,])?
+                },
             }
         })
     }
