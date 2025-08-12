@@ -35,4 +35,11 @@ fn main() {
         //              |
         "Not hello. {c..!yellow}Hel{c..yellow}lo!"
     );
+
+    // With feature 'bright' enabled, 'yellow' is equal to '!yellow'.
+    if cfg!(feature = "bright") {
+        println_colored!("Me {c.yellow}bright{c.}!");
+    } else {
+        println_colored!("Me {c.yellow}normal{c.}!");
+    }
 }

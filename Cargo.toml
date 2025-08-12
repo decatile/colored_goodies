@@ -17,3 +17,4 @@ proc-macro = true
 comptime = []
 runtime = []
 nocolor = ["colored/no-color"]
+bright = []

@@ -1,9 +1,9 @@
-use crate::{Result, fmt::RawFormat};
+use crate::{fmt::{parser::ParseResult, RawFormat}, Result};
 use colored::Color;
 use logos::{Lexer, Logos};
 use std::str::FromStr;
 
-type ParseResult = Result<Option<RawFormat>>;
+
 
 #[derive(Logos)]
 enum Token {
@@ -13,15 +13,13 @@ enum Token {
     End,
     #[regex("[a-f0-9]{6}"i)]
     Hex,
-    #[regex("![a-z]+")]
-    BrightWord,
-    #[regex("[a-z]+")]
+    #[regex("!?[a-z]+")]
     Word,
     #[token(".")]
     Period,
 }
 
-struct Parser<'a> {
+pub struct Parser<'a> {
     info: RawFormat,
     lex: Lexer<'a, Token>,
 }
@@ -50,8 +48,7 @@ impl<'a> Parser<'a> {
     fn color(&mut self, fg: bool) -> Result<bool> {
         match self.lex.next().unwrap() {
             Ok(Token::Hex) => self.with_color_set(fg, true_color(self.lex.slice())),
-            Ok(Token::BrightWord) => self.with_color_set(fg, bright_color(self.lex.slice())?),
-            Ok(Token::Word) => self.with_color_set(fg, regular_color(self.lex.slice())?),
+            Ok(Token::Word) => self.with_color_set(fg, color(self.lex.slice())?),
             Ok(Token::Period) => Ok(true),
             Ok(Token::End) => Ok(false),
             _ => Err(if fg {
@@ -104,12 +101,9 @@ fn true_color(hex: &str) -> Color {
     }
 }
 
-fn regular_color(tag: &str) -> Result<Color> {
-    Color::from_str(tag).map_err(|_| "Invalid color tag".into())
-}
-
-fn bright_color(tag: &str) -> Result<Color> {
-    Color::from_str(&tag.replacen('!', "bright ", 1)).map_err(|_| "Invalid color tag".into())
+fn color(tag: &str) -> Result<Color> {
+    let tag = "bright ".to_string() + tag.strip_prefix('!').unwrap_or(tag);
+    Color::from_str(&tag).map_err(|_| "Invalid color tag".into())
 }
 
 fn style(tag: &str) -> Result<char> {
