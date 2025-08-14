@@ -1,4 +1,4 @@
-use colored_macro::*;
+use colored_goodies::*;
 
 fn main() {
     let a = "alpha";

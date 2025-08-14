@@ -1,20 +1,14 @@
 [package]
-name = "colored_macro"
+name = "colored_goodies"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 colored = "3.0.0"
-logos = "0.15.0"
-proc-macro2 = "1.0.95"
-quote = "1.0.40"
-syn = "2.0.104"
-
-[lib]
-proc-macro = true
+colored_goodies_macro = { path = "macro" }
 
 [features]
-comptime = []
-runtime = []
-nocolor = ["colored/no-color"]
-bright = []
+comptime = ["colored_goodies_macro/comptime"]
+runtime = ["colored_goodies_macro/runtime"]
+nocolor = ["colored_goodies_macro/nocolor", "colored/no-color"]
+bright = ["colored_goodies_macro/bright"]
