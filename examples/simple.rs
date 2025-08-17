@@ -1,51 +1,66 @@
 use colored_goodies::*;
 
+// Entry point of the example program.
 fn main() {
+    // Define some variables to use in formatting.
     let a = "alpha";
     let b = "beta";
     let e = "epsilon";
     let t = "teta";
+
+    // Standard println usage with variables and positional/named arguments.
     println!("{a} {b} {} {e} {t} {o}", "gamma", o = "omega");
 
-    // Note the difference between 'comptime', 'runtime' and 'nocolor' features:
+    // -------------------------------------------------------------------------
+    // Feature differences overview for `colored_goodies`:
     //
-    // 'comptime':
-    //   As macros evaluate at compile-time, there's no way
-    //   to react on 'NO_COLOR' or other ways to change behavior at runtime.
+    // - 'comptime':
+    //     * Macros are evaluated only at compile-time.
+    //     * You cannot check environment variables (like 'NO_COLOR') or change behavior at runtime.
     //
-    // 'runtime':
-    //   Macros expand format strings into named arguments which
-    //   represent 'if' condition that checks if
-    //   colored::control::SHOULD_COLORIZE.should_colorize() is true.
-    //   In that case, color sequences would be emitted and you'd see colors.
+    // - 'runtime':
+    //     * Macros expand format strings into named arguments.
+    //     * These arguments use 'if' conditions to check if
+    //         colored::control::SHOULD_COLORIZE.should_colorize() is true.
+    //     * When colorization is enabled, ANSI color sequences are emitted, so you'll see colors.
     //
-    // 'nocolor': (also enables 'colored/no-color')
-    //   Macros expand into simple Rust macros, removing any color curly braces.
+    // - 'nocolor' (also enables 'colored/no-color'):
+    //     * Macros expand into plain Rust macros.
+    //     * All color curly braces are removed, so no color codes are emitted.
+    // -------------------------------------------------------------------------
 
-    // Format structure:
+    // -------------------------------------------------------------------------
+    // Format string structure for colored_goodies:
     //
-    // spec -> {c.[color].[color].[style]}
-    // color -> tag | hex
-    // style -> tag | code
+    //   {c.[foreground].[background].[style]}
     //
-    // Sections in brackets are optional. Note that trailing dots are not allowed,
-    // because they're noisy and leading to bad habits.
+    // - foreground/background: can be a color tag or a hex code.
+    // - style: can be a tag or a code (like 'bold').
+    // - All sections in brackets are optional.
+    // - No trailing dots are allowed (e.g., `{c.red.}` is invalid).
+    // -------------------------------------------------------------------------
 
     println_colored!(
-        // hex fg          blue bg     bold         reset
-        //   |                |         |             |
+        // Example:
+        //   {a}             : normal variable
+        //   {c.ff0000}{b}   : 'b' in red (hex) foreground
+        //   {}              : positional argument
+        //   {c.red}{e}      : 'e' in red (named color)
+        //   {c...bold} {t}  : 't' in bold
+        //   {c.}            : reset to default style
+        //   {o}             : named argument
         "{a} {c.ff0000}{b} {} {c.red}{e}{c...bold} {t}{c.} {o}",
         "gamma",
         o = "omega"
     );
 
     println_colored!(
-        // here this library replaces '!' with 'bright ' and converts into color
-        //              |
+        // You can use '!' to mean 'bright' (e.g., '!yellow' means bright yellow).
+        // This library replaces '!' with 'bright ' and applies the color.
         "Not hello. {c..!yellow}Hel{c..yellow}lo!"
     );
 
-    // With feature 'bright' enabled, 'yellow' is equal to '!yellow'.
+    // With the 'bright' feature enabled, 'yellow' means the same as '!yellow'.
     if cfg!(feature = "bright") {
         println_colored!("Me {c.yellow}bright{c.}!");
     } else {
