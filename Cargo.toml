@@ -1,14 +1,3 @@
-[package]
-name = "colored_goodies"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-colored = "3.0.0"
-colored_goodies_macro = { path = "macro" }
-
-[features]
-comptime = ["colored_goodies_macro/comptime"]
-runtime = ["colored_goodies_macro/runtime"]
-nocolor = ["colored_goodies_macro/nocolor", "colored/no-color"]
-bright = ["colored_goodies_macro/bright"]
+[workspace]
+resolver = "3"
+members = ["main", "macro"]
