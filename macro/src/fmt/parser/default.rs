@@ -1,10 +1,12 @@
 use crate::{
     Result,
-    fmt::{RawFormat, parser::ParseResult},
+    fmt::parser::{
+        ParseResult,
+        util::{RawFormatBuilder, color_tag, style_code, style_tag, true_color},
+    },
 };
 use colored::Color;
 use logos::{Lexer, Logos};
-use std::str::FromStr;
 
 #[derive(Logos)]
 enum Token {
@@ -18,12 +20,14 @@ enum Token {
     BrightWord,
     #[regex("[a-z]+")]
     Word,
+    #[regex("[1-9]")]
+    Single,
     #[token(".")]
     Period,
 }
 
 pub struct Parser<'a> {
-    info: RawFormat,
+    info: RawFormatBuilder,
     lex: Lexer<'a, Token>,
 }
 
@@ -41,20 +45,37 @@ impl<'a> Parser<'a> {
 
     fn with_color_set(&mut self, fg: bool, color: Color) -> Result<bool> {
         if fg {
-            self.info.fg = Some(color);
+            self.info.fg(Some(color));
         } else {
-            self.info.bg = Some(color);
+            self.info.bg(Some(color));
         }
         self.should_continue()
+    }
+
+    fn with_color_unset(&mut self, fg: bool) {
+        if fg {
+            self.info.fg(None);
+        } else {
+            self.info.bg(None);
+        }
     }
 
     fn color(&mut self, fg: bool) -> Result<bool> {
         match self.lex.next().unwrap() {
             Ok(Token::Hex) => self.with_color_set(fg, true_color(self.lex.slice())),
-            Ok(Token::BrightWord) => self.with_color_set(fg, bright_color(self.lex.slice())?),
-            Ok(Token::Word) => self.with_color_set(fg, regular_color(self.lex.slice())?),
-            Ok(Token::Period) => Ok(true),
-            Ok(Token::End) => Ok(false),
+            Ok(Token::BrightWord) => self.with_color_set(
+                fg,
+                color_tag(&self.lex.slice().replacen('!', "bright ", 1))?,
+            ),
+            Ok(Token::Word) => self.with_color_set(fg, color_tag(self.lex.slice())?),
+            Ok(Token::Period) => {
+                self.with_color_unset(fg);
+                Ok(true)
+            }
+            Ok(Token::End) => {
+                self.with_color_unset(fg);
+                Ok(false)
+            }
             _ => Err(if fg {
                 "Cannot parse foreground color"
             } else {
@@ -66,19 +87,19 @@ impl<'a> Parser<'a> {
     fn style(mut self) -> ParseResult {
         match self.lex.next().unwrap() {
             Ok(Token::Word) => {
-                self.info.style = Some(style(self.lex.slice())?);
+                self.info.style(Some(style_tag(self.lex.slice())?));
                 self.must_end()
             }
-            Ok(Token::End) => self.consume(true),
+            Ok(Token::Single) => {
+                self.info.style(Some(style_code(self.lex.slice())?));
+                self.must_end()
+            }
+            Ok(Token::End) => {
+                self.info.style(None);
+                self.info.end()
+            }
             _ => Err("Cannot parse style")?,
         }
-    }
-
-    fn consume(self, shorthand: bool) -> ParseResult {
-        if shorthand && self.info.is_empty() {
-            Err("Consider using shorthand {c.}")?;
-        }
-        Ok(Some(self.info))
     }
 
     fn should_continue(&mut self) -> Result<bool> {
@@ -91,40 +112,10 @@ impl<'a> Parser<'a> {
 
     fn must_end(mut self) -> ParseResult {
         match self.lex.next().unwrap() {
-            Ok(Token::End) => self.consume(true),
+            Ok(Token::End) => self.info.end(),
             _ => Err("Expected '}'")?,
         }
     }
-}
-
-fn true_color(hex: &str) -> Color {
-    Color::TrueColor {
-        r: u8::from_str_radix(&hex[0..2], 16).unwrap(),
-        g: u8::from_str_radix(&hex[2..4], 16).unwrap(),
-        b: u8::from_str_radix(&hex[4..6], 16).unwrap(),
-    }
-}
-
-fn regular_color(tag: &str) -> Result<Color> {
-    Color::from_str(tag).map_err(|_| "Invalid color tag".into())
-}
-
-fn bright_color(tag: &str) -> Result<Color> {
-    Color::from_str(&tag.replacen('!', "bright ", 1)).map_err(|_| "Invalid color tag".into())
-}
-
-fn style(tag: &str) -> Result<char> {
-    Ok(match tag {
-        "bold" => '1',
-        "dimmed" => '2',
-        "underline" => '4',
-        "reversed" => '7',
-        "italic" => '3',
-        "blink" => '5',
-        "hidden" => '8',
-        "strikethrough" => '9',
-        _ => Err("Invalid style")?,
-    })
 }
 
 pub fn parse(source: &str) -> ParseResult {
@@ -133,10 +124,10 @@ pub fn parse(source: &str) -> ParseResult {
         return Ok(None);
     }
     if !this.color(true)? {
-        return this.consume(false);
+        return this.info.end();
     }
     if !this.color(false)? {
-        return this.consume(true);
+        return this.info.end();
     }
     this.style()
 }

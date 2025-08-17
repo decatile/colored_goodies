@@ -1,5 +1,6 @@
 mod bright;
 mod default;
+mod util;
 
 #[cfg(feature = "bright")]
 pub use bright::parse;

@@ -22,10 +22,19 @@ fn main() {
     // 'nocolor': (also enables 'colored/no-color')
     //   Macros expand into simple Rust macros, removing any color curly braces.
 
+    // Format structure:
+    //
+    // spec -> {c.[color].[color].[style]}
+    // color -> tag | hex
+    // style -> tag | code
+    //
+    // Sections in brackets are optional. Note that trailing dots are not allowed,
+    // because they're noisy and leading to bad habits.
+
     println_colored!(
-        // hex fg          blue bg       bold         reset
-        //   |                |           |             |
-        "{a} {c.ff0000}{b} {} {c..blue}{e}{c...bold} {t}{c.} {o}",
+        // hex fg          blue bg     bold         reset
+        //   |                |         |             |
+        "{a} {c.ff0000}{b} {} {c.red}{e}{c...bold} {t}{c.} {o}",
         "gamma",
         o = "omega"
     );
